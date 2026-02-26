@@ -1,0 +1,43 @@
+Project Manifest: BeastClaw
+Architecture: Antigravity Framework
+Core Philosophy: Performance over-provisioning; AI-SEO technical authority; Lean security.
+
+1. Core Logic & Runtime
+Engine: TypeScript/Node.js for high-performance async tool handling.
+State Management: SQLite-backed persistence for thread history, spawn runs, and idempotency.
+Parallelism: Non-blocking "Global Lane" for background sub-agents (Beast-Spawn).
+Gateway: REST API on port 18789 with full agentic tool interception.
+
+2. Model & Provider Integration
+Primary Agent: Haimaker.ai (MiniMax M2.1/GPT-4o compatible).
+Sub-Agents: High-speed/Technical (Default: GPT-OSS-120B).
+API Keys: Per-model configuration support in .env (SUB_AGENT_API_KEY).
+Context: Automatic GEO-SEO and Technical Authority prompt injection.
+
+3. Communication & Dashboard
+Live Dashboard: Single-page web interface with real-time updates.
+Persistence: Automatic history reloading from SQLite on session start.
+Polling: 2s background refresh for seamless sub-agent result delivery.
+Aesthetics: Premium dark-mode UI with robust layout containment for technical outputs.
+
+4. Sub-Agent System (Beast-Spawn)
+Command: /spawn [model] --task "task" (Case-insensitive, robust parsing).
+Execution: Isolated child processes with local workspace access.
+Internal Routing: X-Beast-Agent headers to prevent gateway interception loops.
+Announce: "Artifact-First" reporting; strips [RUNNER] logs and internal tags for users.
+Live Logs: Direct process monitoring via the Overview tab log viewer.
+
+5. Tooling Surface
+Workspace: Mounted /workspace for direct file manipulation (Astro/Tailwind).
+Tool Interception: Gateway automatically detects and executes <tool_call> blocks.
+Shell Access: Controlled execution via whitelisted binaries.
+Browser Tool: Playwright-powered headless browser for scraping and GEO research (browser.*).
+SEO Tools: Astro-specific parsers and JSON-LD injectors.
+
+Recent Fixes & Enhancements (v0.1.5):
+- Resolved "Dual Interception" bug where gateway would double-process sub-agent tool calls.
+- Implemented real-time chat persistence using pinned thread IDs.
+- Added Live Log Viewer to Overview dashboard for transparent sub-agent monitoring.
+- Hardened /spawn parser to handle case-variance and unquoted task strings.
+- Refined announcement logic to present clean results (extracting artifact content) while hiding runner noise.
+- Fixed UI layout breakage on long code/text outputs using CSS grid containment.

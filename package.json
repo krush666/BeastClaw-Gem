@@ -1,0 +1,53 @@
+{
+  "name": "beastclaw",
+  "version": "0.1.0",
+  "description": "Lightweight agentic framework for multi-channel AI orchestration and technical SEO automation.",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "dev:gateway": "ts-node-dev --respawn --transpile-only src/gateway.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "start:gateway": "node dist/gateway.js",
+    "db:init": "ts-node src/db.ts"
+  },
+  "dependencies": {
+    "@types/sql.js": "^1.4.9",
+    "axios": "^1.7.2",
+    "cors": "^2.8.5",
+    "discord.js": "^14.15.2",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "node-cron": "^4.2.1",
+    "node-telegram-bot-api": "^0.66.0",
+    "nodemailer": "^8.0.1",
+    "playwright": "^1.58.2",
+    "sql.js": "^1.14.0",
+    "uuid": "^10.0.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.14.9",
+    "@types/node-cron": "^3.0.11",
+    "@types/node-telegram-bot-api": "^0.64.7",
+    "@types/nodemailer": "^7.0.11",
+    "@types/uuid": "^10.0.0",
+    "ts-node": "^10.9.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.5.3"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "agentic",
+    "SEO",
+    "discord",
+    "telegram",
+    "astro",
+    "AI"
+  ],
+  "author": "BeastClaw",
+  "license": "MIT"
+}

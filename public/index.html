@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BeastClaw Gateway Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="overview.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+  <div class="app-container">
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-icon">🐾</div>
+        <div class="logo-text">
+          <h1>BEASTCLAW</h1>
+          <span>GATEWAY DASHBOARD</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">
+          <h3>Chat</h3>
+          <a href="#" class="nav-item active" data-target="chat-panel">
+            <span class="icon">💬</span> Chat
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <h3>Control</h3>
+          <a href="#" class="nav-item" data-target="overview-panel">
+            <span class="icon">📊</span> Overview
+          </a>
+          <a href="#" class="nav-item" data-target="identity-panel">
+            <span class="icon">🎭</span> Identity
+          </a>
+          <a href="#" class="nav-item" data-target="channels-panel">
+            <span class="icon">🔗</span> Channels
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <h3>Settings</h3>
+          <a href="#" class="nav-item" data-target="config-panel">
+            <span class="icon">⚙️</span> Config
+          </a>
+          <a href="#" class="nav-item" data-target="logs-panel">
+            <span class="icon">📝</span> Logs
+          </a>
+        </div>
+
+        <div class="nav-section">
+          <h3>Subagents</h3>
+          <div id="subagent-shortcuts">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+
+      <!-- Topbar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 id="current-view-title">Chat</h2>
+          <span class="subtitle">Direct gateway chat session for quick interventions.</span>
+        </div>
+        <div class="topbar-right">
+          <div class="status-badge">
+            <div class="dot online"></div> Version 0.1.0
+          </div>
+          <div class="status-badge" id="health-status">
+            <div class="dot online"></div> Health: OK
+          </div>
+        </div>
+      </header>
+
+      <!-- PANELS (Only one visible at a time) -->
+
+      <!-- Chat Panel -->
+      <div id="chat-panel" class="panel active">
+        <div class="chat-container">
+          <div class="chat-history" id="chat-history">
+            <div class="chat-message assistant">
+              <div class="avatar">🐾</div>
+              <div class="msg-bubble">
+                <p>Welcome to <strong>BeastClaw Gateway</strong> mode.</p>
+                <p>You can chat directly with the AI, or spawn agents from here.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="chat-input-area">
+            <div class="input-wrapper">
+              <textarea id="chat-input" placeholder="Message (↵ to send, Shift+↵ for line break)"></textarea>
+              <button id="send-btn" class="btn-primary">Send <span class="icon">➤</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Config Panel -->
+      <div id="config-panel" class="panel hidden">
+        <div class="config-container">
+          <div class="panel-header">
+            <h3>Environment Config (.env)</h3>
+            <button id="save-config-btn" class="btn-primary">Save Changes</button>
+          </div>
+          <p class="config-desc">Edit your <code>.env</code> settings here. Some changes may require restarting the
+            Gateway.</p>
+          <textarea id="config-editor" class="code-editor" spellcheck="false"></textarea>
+          <div id="config-toast" class="toast hidden">Saved successfully!</div>
+        </div>
+      </div>
+
+      <!-- Identity Panel -->
+      <div id="identity-panel" class="panel hidden">
+        <div class="config-container">
+          <div class="panel-header">
+            <h3>Bot Identity & Memory (workspace/identity.md)</h3>
+            <button id="save-identity-btn" class="btn-primary">Save Identity</button>
+          </div>
+          <p class="config-desc">Define the core persona, background information, and capabilities for the AI.</p>
+          <textarea id="identity-editor" class="code-editor" spellcheck="false"></textarea>
+          <div id="identity-toast" class="toast hidden">Identity saved!</div>
+        </div>
+      </div>
+
+      <!-- Overview Panel -->
+      <div id="overview-panel" class="panel hidden">
+        <div class="overview-grid">
+
+          <!-- Vitals Widget -->
+          <div class="widget vitals-widget">
+            <h3>System Vitals</h3>
+            <div class="vital-stats">
+              <div class="stat-box">
+                <span class="label">Uptime</span>
+                <span class="value" id="vital-uptime">0s</span>
+              </div>
+              <div class="stat-box">
+                <span class="label">Mem (RSS)</span>
+                <span class="value" id="vital-rss">0 MB</span>
+              </div>
+              <div class="stat-box">
+                <span class="label">Heap Used</span>
+                <span class="value" id="vital-heap">0 MB</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Agents Widget -->
+          <div class="widget active-agents-widget">
+            <h3>Active Sub-Agents (<span id="active-agents-count">0</span>)</h3>
+            <div class="table-container">
+              <table class="agents-table">
+                <thead>
+                  <tr>
+                    <th>Run ID</th>
+                    <th>Task</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="active-agents-tbody">
+                  <!-- Populated by JS -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Skills Widget -->
+          <div class="widget skills-widget">
+            <h3>Loaded Skills (<span id="skills-count">0</span>)</h3>
+            <ul class="skills-list" id="skills-ul">
+              <!-- Populated by JS -->
+            </ul>
+          </div>
+
+          <!-- Recent History Widget -->
+          <div class="widget history-widget">
+            <h3>Recent History</h3>
+            <ul class="history-list" id="history-ul">
+              <!-- Populated by JS -->
+            </ul>
+          </div>
+
+          <!-- Run Logs Widget -->
+          <div class="widget logs-widget" style="grid-column: 1 / -1">
+            <div class="panel-header">
+              <h3>Live Sub-Agent Logs</h3>
+              <span id="active-log-id" style="font-family: monospace; color: #888; font-size: 12px;"></span>
+            </div>
+            <div id="live-logs-container"
+              style="background: #0d0d0d; border: 1px solid var(--border); border-radius: 8px; padding: 16px; height: 350px; font-family: 'Consolas', monospace; font-size: 12px; color: #a6e22e; overflow-y: auto; white-space: pre-wrap;">
+              Select a task from the list above to view real-time logs...
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Channels Panel (Coming Soon) -->
+      <div id="channels-panel" class="panel hidden">
+        <div class="placeholder-content">
+          <h3>Channels Module</h3>
+          <p>Coming soon...</p>
+        </div>
+      </div>
+
+      <!-- Logs Panel (Coming Soon) -->
+      <div id="logs-panel" class="panel hidden">
+        <div class="placeholder-content">
+          <h3>Logs Module</h3>
+          <p>Coming soon...</p>
+        </div>
+      </div>
+
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+
+</html>
