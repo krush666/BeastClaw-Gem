@@ -1,0 +1,233 @@
+/**
+ * BeastClaw Database Layer
+ * Uses sql.js (pure JS SQLite — no native build required) with
+ * file persistence using Node.js fs.
+ */
+
+import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+import fs from 'fs';
+import path from 'path';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+const DB_PATH = path.resolve(process.env.DB_PATH ?? './beastclaw.db');
+
+let db: SqlJsDatabase | null = null;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DB Init & Persistence
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function initDB(): Promise<void> {
+    const SQL = await initSqlJs();
+
+    if (fs.existsSync(DB_PATH)) {
+        const fileBuffer = fs.readFileSync(DB_PATH);
+        db = new SQL.Database(fileBuffer);
+        console.log('[DB] Loaded existing database from:', DB_PATH);
+    } else {
+        db = new SQL.Database();
+        console.log('[DB] Created new database at:', DB_PATH);
+    }
+
+    bootstrapSchema();
+    persistDB(); // initial write
+}
+
+/** Write in-memory DB to disk */
+function persistDB(): void {
+    if (!db) return;
+    const data = db.export();
+    const buf = Buffer.from(data);
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    fs.writeFileSync(DB_PATH, buf);
+}
+
+/** Auto-persist after every write operation */
+function exec(sql: string, params?: Record<string, unknown>): void {
+    if (!db) throw new Error('[DB] Database not initialised. Call initDB() first.');
+    db.run(sql, params as Record<string, string | number | null | Uint8Array>);
+    persistDB();
+}
+
+function query<T>(sql: string, params?: (string | number | null)[]): T[] {
+    if (!db) throw new Error('[DB] Database not initialised. Call initDB() first.');
+    const stmt = db.prepare(sql);
+    if (params) stmt.bind(params);
+    const rows: T[] = [];
+    while (stmt.step()) {
+        rows.push(stmt.getAsObject() as unknown as T);
+    }
+    stmt.free();
+    return rows;
+}
+
+function queryOne<T>(sql: string, params?: (string | number | null)[]): T | undefined {
+    return query<T>(sql, params)[0];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Schema Bootstrap
+// ─────────────────────────────────────────────────────────────────────────────
+
+function bootstrapSchema(): void {
+    if (!db) return;
+    db.run(`
+    CREATE TABLE IF NOT EXISTS spawn_runs (
+      id           TEXT PRIMARY KEY,
+      task         TEXT NOT NULL,
+      status       TEXT NOT NULL DEFAULT 'pending',
+      channel_id   TEXT,
+      channel_type TEXT NOT NULL DEFAULT 'api',
+      model        TEXT,
+      result       TEXT,
+      artifact     TEXT,
+      error        TEXT,
+      created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      updated_at   INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS thread_history (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      thread_id  TEXT NOT NULL,
+      role       TEXT NOT NULL,
+      content    TEXT NOT NULL,
+      model      TEXT,
+      created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      key        TEXT PRIMARY KEY,
+      run_id     TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_spawn_status  ON spawn_runs(status);
+    CREATE INDEX IF NOT EXISTS idx_spawn_channel ON spawn_runs(channel_id);
+    CREATE INDEX IF NOT EXISTS idx_thread_id     ON thread_history(thread_id);
+  `);
+    console.log('[DB] Schema bootstrapped.');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Spawn Run Operations
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface SpawnRun {
+    id: string;
+    task: string;
+    status: 'pending' | 'running' | 'complete' | 'failed';
+    channel_id?: string;
+    channel_type: 'discord' | 'telegram' | 'api';
+    model?: string;
+    result?: string;
+    artifact?: string;
+    error?: string;
+    created_at: number;
+    updated_at: number;
+}
+
+export function createRun(run: Omit<SpawnRun, 'created_at' | 'updated_at'>): void {
+    exec(
+        `INSERT INTO spawn_runs (id, task, status, channel_id, channel_type, model)
+     VALUES (:id, :task, :status, :channel_id, :channel_type, :model)`,
+        {
+            ':id': run.id,
+            ':task': run.task,
+            ':status': run.status,
+            ':channel_id': run.channel_id ?? null,
+            ':channel_type': run.channel_type,
+            ':model': run.model ?? null,
+        } as Record<string, unknown>
+    );
+}
+
+export function updateRun(
+    id: string,
+    fields: Partial<Pick<SpawnRun, 'status' | 'result' | 'artifact' | 'error'>>
+): void {
+    const sets = Object.keys(fields).map(k => `${k} = :${k}`).join(', ');
+    const params: Record<string, unknown> = { ...fields, ':id': id };
+    // prefix field keys with ':'
+    const prefixed: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(params)) {
+        prefixed[k.startsWith(':') ? k : `:${k}`] = v;
+    }
+    exec(
+        `UPDATE spawn_runs SET ${sets}, updated_at = strftime('%s','now') WHERE id = :id`,
+        prefixed as Record<string, unknown>
+    );
+}
+
+export function getRun(id: string): SpawnRun | undefined {
+    return queryOne<SpawnRun>('SELECT * FROM spawn_runs WHERE id = ?', [id]);
+}
+
+export function listRuns(limit = 20): SpawnRun[] {
+    return query<SpawnRun>('SELECT * FROM spawn_runs ORDER BY created_at DESC LIMIT ?', [limit]);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Thread History Operations
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ThreadMessage {
+    id?: number;
+    thread_id: string;
+    role: 'user' | 'assistant' | 'system';
+    content: string;
+    model?: string;
+    created_at?: number;
+}
+
+export function appendMessage(msg: Omit<ThreadMessage, 'id' | 'created_at'>): void {
+    exec(
+        `INSERT INTO thread_history (thread_id, role, content, model)
+     VALUES (:thread_id, :role, :content, :model)`,
+        {
+            ':thread_id': msg.thread_id,
+            ':role': msg.role,
+            ':content': msg.content,
+            ':model': msg.model ?? null,
+        } as Record<string, unknown>
+    );
+}
+
+export function getThread(thread_id: string, limit = 50): ThreadMessage[] {
+    return query<ThreadMessage>(
+        'SELECT * FROM thread_history WHERE thread_id = ? ORDER BY id ASC LIMIT ?',
+        [thread_id, limit]
+    );
+}
+
+export function clearThread(thread_id: string): void {
+    exec('DELETE FROM thread_history WHERE thread_id = ?', { ':thread_id': thread_id } as Record<string, unknown>);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Idempotency Key Operations
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function setIdempotencyKey(key: string, run_id: string): void {
+    exec(
+        'INSERT OR IGNORE INTO idempotency_keys (key, run_id) VALUES (:key, :run_id)',
+        { ':key': key, ':run_id': run_id } as Record<string, unknown>
+    );
+}
+
+export function getIdempotencyKey(key: string): string | undefined {
+    const row = queryOne<{ run_id: string }>(
+        'SELECT run_id FROM idempotency_keys WHERE key = ?',
+        [key]
+    );
+    return row?.run_id;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Standalone init
+// ─────────────────────────────────────────────────────────────────────────────
+
+if (require.main === module) {
+    initDB().then(() => console.log('[DB] Init complete.'));
+}
