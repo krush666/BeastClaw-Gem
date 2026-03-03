@@ -83,13 +83,36 @@ npm run db:init     # Initialize database
 
 ## Project Structure
 
-
-/workspace
-  /src          # Astro source files
-  /public       # Static assets
-  package.json  # Dependencies & scripts
-  astro.config.mjs
-  tailwind.config.mjs
+```
+BeastClaw/
+├── src/                    # TypeScript source files
+│   ├── server.ts          # Main server
+│   ├── gateway.ts         # API gateway
+│   ├── haimaker.ts        # AI integration
+│   ├── spawner.ts         # Sub-agent management
+│   ├── db.ts              # Database operations
+│   └── tools/             # Custom tools
+├── public/                # Static web assets
+│   ├── index.html
+│   ├── app.js
+│   └── style.css
+├── skills/                # AI skill modules
+│   ├── api-gateway/
+│   ├── daily-briefing/
+│   ├── email/
+│   └── spawn/
+├── workspace/             # Runtime data
+│   ├── beastclaw.db       # SQLite database
+│   ├── leads/            # Lead data
+│   ├── outreach/         # Outreach templates
+│   └── templates/        # Email templates
+├── scripts/               # Utility scripts
+├── docs/                  # Documentation
+├── .env                   # Environment variables (local only)
+├── .env.github            # Environment template (for GitHub)
+├── package.json           # Dependencies & scripts
+└── README.md             # This file
+```
 
 
 ---
