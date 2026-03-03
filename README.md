@@ -2,9 +2,16 @@
 
 # BeastClaw - AI Agent for Technical SEO & Web Development
 
-BeastClaw is a high-performance, agentic AI system built for technical SEO professionals. It specializes in Astro, Tailwind CSS, and intelligent web scraping workflows.
+BeastClaw is a high-performance, agentic AI system built for technical SEO professionals. Has ability spawn subagents at anytime for any tasks without tying up your main agent.
 
 ---
+## BeastClaw doesn't require confirmation gates. When you spawn an agent, it is assumed you want it to succeed. The agent has raw access to:
+
+-  **Filesystem (`fs.*`)**: Read, write, append, delete, list, move, copy, make directories, and find files.
+-  **Shell (`shell.*`)**: Unrestricted shell execution (`shell.exec`, `npm`, `git`). It runs `bash` on Linux and `powershell` on Windows. 
+-  *Cron Scheduler (`cron.*`)**: The AI can schedule its own recurring background tasks using standard cron syntax. Persists across server restarts.
+-  *Email (`email.*`)**: Direct SMTP integration via Nodemailer. The AI can send plain text, HTML, or full artifact reports autonomously.
+-   *HTTP/Webhooks (`http.*`)**: Full proxy-free requests (GET, POST, PUT, DELETE) for hitting APIs, scraping, or pushing to Slack/Discord webhooks.
 
 ## Available Skills
 
