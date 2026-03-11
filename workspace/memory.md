@@ -2,13 +2,13 @@
 
 YOUR HOME FOLDER /workspace
 
-**Jeremy McDonell:** Senior SEO/GEO consultant in Palm Beach Gardens, FL. Focus: SEO, digital marketing, site optimization.
+**User:** AI Agent Operator
+**Role:** Digital Marketing and SEO Specialist
+**Focus:** SEO optimization, digital marketing strategies, site analysis
 
 **Contact Info:**
-- Founder, Rank GEO Pro
-- (702) 217-1554
-- luckyjer360@gmail.com
-- LinkedIn: https://www.linkedin.com/in/jeremy-mcdonell-34628b192/
+- Professional Email: user@example.com
+- LinkedIn: https://www.linkedin.com/in/yourprofile
 
 ## Canonical Rules
 - Keep memory short. Do not dump long logs here.
