@@ -18,8 +18,23 @@ const WORKSPACE = path.resolve(process.env.WORKSPACE_PATH ?? './workspace');
 // Boundary Enforcement — the ONLY security rule
 // ─────────────────────────────────────────────────────────────────────────────
 
-function jail(target: string): string {
-    const resolved = path.resolve(WORKSPACE, target);
+function jail(target: any): string {
+    if (!target || typeof target !== 'string') {
+        throw new Error(`[FS] Error: Missing or invalid path argument. Received: "${target}"`);
+    }
+
+    // LLMs often prepend 'workspace/' redundantly because we tell them that's where the files are.
+    // If the target starts with 'workspace' and the WORKSPACE path ends with 'workspace', strip it.
+    let normalisedTarget = target.trim();
+    const workspaceBasename = path.basename(WORKSPACE);
+
+    if (normalisedTarget.startsWith(workspaceBasename + '/') || normalisedTarget.startsWith(workspaceBasename + '\\')) {
+        normalisedTarget = normalisedTarget.substring(workspaceBasename.length + 1);
+    } else if (normalisedTarget === workspaceBasename) {
+        normalisedTarget = '.';
+    }
+
+    const resolved = path.resolve(WORKSPACE, normalisedTarget);
     if (!resolved.startsWith(WORKSPACE)) {
         throw new Error(`[FS] Path escape attempt blocked: "${target}" → "${resolved}"`);
     }
@@ -49,6 +64,17 @@ export function appendFile(relativePath: string, content: string): string {
 /** Read a file and return its content. */
 export function readFile(relativePath: string): string {
     const abs = jail(relativePath);
+    const stat = fs.statSync(abs);
+    if (stat.isDirectory()) {
+        const entries = fs.readdirSync(abs, { withFileTypes: true }).slice(0, 120);
+        const lines = entries.map(e => `${e.isDirectory() ? '[dir]' : '[file]'} ${e.name}`);
+        return [
+            `[FS] "${relativePath}" is a directory, not a file.`,
+            `Use fs.list for directory traversal.`,
+            `Directory preview (${lines.length} entries):`,
+            ...lines
+        ].join('\n');
+    }
     return fs.readFileSync(abs, 'utf-8');
 }
 
@@ -108,12 +134,17 @@ export function copyFile(from: string, to: string): void {
 export function findFiles(dir = '.', extension: string): string[] {
     const abs = jail(dir);
     const results: string[] = [];
+    const denylist = ['node_modules', '.git', '.next', 'dist', 'build', '.astro'];
+
     function walk(current: string) {
         if (!fs.existsSync(current)) return;
         for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-            const full = path.join(current, entry.name);
-            if (entry.isDirectory()) walk(full);
-            else if (entry.name.endsWith(extension)) results.push(path.relative(WORKSPACE, full));
+            if (entry.isDirectory()) {
+                if (denylist.includes(entry.name)) continue;
+                walk(path.join(current, entry.name));
+            } else if (entry.name.endsWith(extension)) {
+                results.push(path.relative(WORKSPACE, path.join(current, entry.name)));
+            }
         }
     }
     walk(abs);

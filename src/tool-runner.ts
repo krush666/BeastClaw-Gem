@@ -16,7 +16,7 @@ import {
 import { shellExec, npmInstall, npmRun, gitExec } from './tools/shell-tool';
 
 import {
-    scheduleJob, pauseJob, resumeJob, deleteJob, listJobs, getJob,
+    scheduleJob, pauseJob, resumeJob, deleteJob, listJobs, getJob, runJobNow,
 } from './tools/cron-tool';
 
 import {
@@ -29,6 +29,8 @@ import {
 } from './tools/http-tool';
 
 import { scrape, screenshot, search } from './tools/browser-tool';
+import { dbQuery, dbTables, dbSchema, dbEventAdd, dbExec } from './tools/db-tool';
+import { syncTickTickTasks } from './tools/ticktick-tool';
 
 import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
@@ -83,6 +85,7 @@ export const TOOL_MANIFEST = {
     'cron.resume': { description: 'Resume a paused job', args: ['id'] },
     'cron.delete': { description: 'Delete a scheduled job', args: ['id'] },
     'cron.list': { description: 'List all scheduled jobs', args: [] },
+    'cron.run_now': { description: 'Execute a scheduled cron job immediately by id', args: ['id', 'channelId?', 'channelType?'] },
 
     // Email
     'email.send': { description: 'Send an email', args: ['to', 'subject', 'text?', 'html?'] },
@@ -99,26 +102,79 @@ export const TOOL_MANIFEST = {
     'http.webhook': { description: 'Post to Discord webhook', args: ['webhookUrl', 'content', 'username?'] },
     'http.slack': { description: 'Post to Slack webhook', args: ['webhookUrl', 'text'] },
     'http.api': { description: 'Authenticated API call', args: ['url', 'method?', 'body?', 'token?'] },
+    'ticktick.sync': { description: 'Sync TickTick tasks into local events table via Maton', args: ['includeCompleted?', 'limit?'] },
 
     // Browser
     'browser.scrape': { description: 'Render a website and extract text content', args: ['url', 'waitMs?'] },
     'browser.screenshot': { description: 'Take a full-page screenshot of a website (saved to workspace)', args: ['url', 'filename'] },
     'browser.search': { description: 'Search the live web for information on any topic (pricing, events, news, etc.)', args: ['query'] },
 
+    // Database
+    'db.query': { description: 'Run a read-only SQL query against beastclaw.db', args: ['sql', 'params?'] },
+    'db.tables': { description: 'List tables/views in beastclaw.db', args: [] },
+    'db.schema': { description: 'Describe a table schema in beastclaw.db', args: ['table'] },
+    'db.event.add': { description: 'Insert a todo/event item into the events table', args: ['title', 'details?', 'date?', 'source?'] },
+    'db.exec': { description: 'Run a write SQL statement (INSERT/UPDATE/DELETE/DDL) against beastclaw.db', args: ['sql', 'params?'] },
+
     // Agents
     'agent.spawn': { description: 'Launch an autonomous background sub-agent', args: ['task', 'model?', 'channelId?', 'channelType?'] },
-    'agent.skills': { description: 'Read all available SKILL.md manuals to learn what workflows you can trigger', args: [] },
+    'agent.skills': { description: 'List available skills. Pass includeDocs=true only when full SKILL.md text is required.', args: ['includeDocs?'] },
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Dispatcher
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function runTool(call: ToolCall): Promise<ToolResult> {
+export async function runTool(call: any): Promise<ToolResult> {
     const start = Date.now();
-    const { tool, args } = call;
 
-    console.log(`[TOOLS] → ${tool}`, JSON.stringify(args).slice(0, 120));
+    let tool = call.tool || call.name;
+    let args = call.args || call.parameters || {};
+
+    // 1. Intelligent Unpacking
+    if (typeof args === 'object' && args !== null) {
+        const nestedTool = args.tool || args.name;
+        const nestedArgs = args.args || args.parameters;
+        
+        // Unpack ONLY if outer tool is a namespace (e.g. "fs") or matches the sub-tool
+        const isNamespace = tool && !tool.includes('.');
+        const matchesNested = tool === nestedTool;
+
+        if (nestedTool && (isNamespace || matchesNested)) {
+             tool = nestedTool;
+             args = nestedArgs || {};
+        }
+    }
+
+    // 2. Argument Name Mapping (Repairing Hallucinations)
+    if (tool && typeof args === 'object' && args !== null) {
+        if (tool.startsWith('fs.') && args.name && !args.path) {
+            args.path = args.name;
+        }
+        if (tool === 'browser.search' && args.name && !args.query) {
+            args.query = args.name;
+        }
+        if (tool === 'browser.search' && args.q && !args.query) {
+            args.query = args.q;
+        }
+        if (tool === 'browser.search' && args.text && !args.query) {
+            args.query = args.text;
+        }
+    }
+
+    if (!tool) {
+        return {
+            tool: "unknown",
+            ok: false,
+            error: "Malformed tool call: No tool name found.",
+            durationMs: Date.now() - start
+        };
+    }
+
+
+
+    const argsPreview = JSON.stringify(args ?? {}) ?? "";
+    console.log(`[TOOLS] → ${tool}`, argsPreview.slice(0, 120));
 
     try {
         let data: unknown;
@@ -201,6 +257,16 @@ export async function runTool(call: ToolCall): Promise<ToolResult> {
             case 'cron.list':
                 data = listJobs();
                 break;
+            case 'cron.run_now':
+                data = runJobNow(
+                    args['id'] as string,
+                    args['channelId'] as string | undefined,
+                    args['channelType'] as 'discord' | 'telegram' | 'api' | undefined
+                );
+                if (!(data as { ok: boolean }).ok) {
+                    throw new Error((data as { error?: string }).error ?? 'cron.run_now failed');
+                }
+                break;
 
             // ── Email ───────────────────────────────────────────────────────────────
             case 'email.send':
@@ -210,18 +276,30 @@ export async function runTool(call: ToolCall): Promise<ToolResult> {
                     text: args['text'] as string | undefined,
                     html: args['html'] as string | undefined,
                 });
+                if (!(data as { ok?: boolean }).ok) {
+                    throw new Error((data as { error?: string }).error ?? 'email.send failed');
+                }
                 break;
             case 'email.text':
                 data = await sendTextEmail(args['to'] as string, args['subject'] as string, args['body'] as string);
+                if (!(data as { ok?: boolean }).ok) {
+                    throw new Error((data as { error?: string }).error ?? 'email.text failed');
+                }
                 break;
             case 'email.html':
                 data = await sendHtmlEmail(args['to'] as string, args['subject'] as string, args['html'] as string);
+                if (!(data as { ok?: boolean }).ok) {
+                    throw new Error((data as { error?: string }).error ?? 'email.html failed');
+                }
                 break;
             case 'email.artifact':
                 data = await sendArtifactEmail(
                     args['to'] as string, args['runId'] as string,
                     args['task'] as string, args['artifact'] as string
                 );
+                if (!(data as { ok?: boolean }).ok) {
+                    throw new Error((data as { error?: string }).error ?? 'email.artifact failed');
+                }
                 break;
             case 'email.verify':
                 data = await verifySmtp();
@@ -254,6 +332,15 @@ export async function runTool(call: ToolCall): Promise<ToolResult> {
                     args['token'] as string | undefined
                 );
                 break;
+            case 'ticktick.sync':
+                data = await syncTickTickTasks({
+                    includeCompleted: Boolean(args['includeCompleted']),
+                    limit: args['limit'] as number | undefined
+                });
+                if (!(data as { ok?: boolean }).ok) {
+                    throw new Error('ticktick.sync failed');
+                }
+                break;
 
             // ── Browser ─────────────────────────────────────────────────────────────
             case 'browser.scrape':
@@ -264,6 +351,30 @@ export async function runTool(call: ToolCall): Promise<ToolResult> {
                 break;
             case 'browser.search':
                 data = await search(args['query'] as string);
+                break;
+
+            case 'db.query':
+                data = dbQuery(args['sql'] as string, args['params'] as (string | number | null)[] | undefined);
+                break;
+            case 'db.tables':
+                data = dbTables();
+                break;
+            case 'db.schema':
+                data = dbSchema(args['table'] as string);
+                break;
+            case 'db.event.add':
+                data = dbEventAdd(
+                    args['title'] as string,
+                    args['details'] as string | undefined,
+                    args['date'] as string | undefined,
+                    args['source'] as string | undefined
+                );
+                break;
+            case 'db.exec':
+                data = dbExec(
+                    args['sql'] as string,
+                    args['params'] as (string | number | null)[] | Record<string, unknown> | undefined
+                );
                 break;
 
             // ── Agents ──────────────────────────────────────────────────────────────
@@ -278,18 +389,23 @@ export async function runTool(call: ToolCall): Promise<ToolResult> {
             case 'agent.skills':
                 const skillsDir = path.join(process.cwd(), 'skills');
                 const avSkills = [];
+                const includeDocs = Boolean(args['includeDocs']);
                 if (fs.existsSync(skillsDir)) {
                     for (const d of fs.readdirSync(skillsDir)) {
                         const skillPath = path.join(skillsDir, d, 'SKILL.md');
                         if (fs.existsSync(skillPath)) {
+                            const skillDoc = fs.readFileSync(skillPath, 'utf8');
+                            const firstLines = skillDoc.split(/\r?\n/).slice(0, 12).join('\n');
                             avSkills.push({
                                 skill: d,
-                                documentation: fs.readFileSync(skillPath, 'utf8')
+                                path: skillPath,
+                                preview: firstLines,
+                                ...(includeDocs ? { documentation: skillDoc } : {})
                             });
                         }
                     }
                 }
-                data = { skills: avSkills };
+                data = { skills: avSkills, includeDocs };
                 break;
 
             default:
@@ -312,6 +428,6 @@ export async function runTool(call: ToolCall): Promise<ToolResult> {
 
 /** Parse and execute a tool call from a JSON string (used by spawn_runner) */
 export async function runToolFromJson(json: string): Promise<ToolResult> {
-    const call = JSON.parse(json) as ToolCall;
+    const call = JSON.parse(json) as any;
     return runTool(call);
 }

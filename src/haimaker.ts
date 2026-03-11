@@ -20,14 +20,31 @@ dotenv.config();
 export const HAIMAKER_CONFIG = {
     name: 'haimaker',
     baseUrl: process.env.AI_BASE_URL ?? 'https://api.haimaker.ai/v1',
-    apiKey: process.env.AI_API_KEY ?? '',
-    subAgentApiKey: process.env.SUB_AGENT_API_KEY ?? process.env.AI_API_KEY ?? '',
+    apiKey: process.env.AI_API_KEY ?? process.env.GROQ_API_KEY ?? '',
+    subAgentApiKey: process.env.SUB_AGENT_API_KEY ?? process.env.AI_API_KEY ?? process.env.GROQ_API_KEY ?? '',
     apiType: 'openai-completions' as const,
     models: {
         primary: process.env.PRIMARY_MODEL ?? 'minimax/MiniMax-M2.1',
         subAgent: process.env.SUB_AGENT_MODEL ?? 'openai/gpt-oss-120b',
     },
 } as const;
+
+const HAIMAKER_TIMEOUT_MS = Math.max(
+    10_000,
+    parseInt(process.env.HAIMAKER_TIMEOUT_MS ?? '180000', 10)
+);
+const HAIMAKER_MAX_RETRIES = Math.max(
+    0,
+    parseInt(process.env.HAIMAKER_MAX_RETRIES ?? '1', 10)
+);
+const HAIMAKER_RETRY_DELAY_MS = Math.max(
+    250,
+    parseInt(process.env.HAIMAKER_RETRY_DELAY_MS ?? '1500', 10)
+);
+const HAIMAKER_MAX_TOKENS_DEFAULT = Math.max(
+    512,
+    parseInt(process.env.HAIMAKER_MAX_TOKENS ?? '32000', 10)
+);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -77,7 +94,8 @@ export async function haimakerChat(
         model = HAIMAKER_CONFIG.models.primary,
         messages,
         temperature = 0.7,
-        max_tokens = 4096,
+        max_tokens = HAIMAKER_MAX_TOKENS_DEFAULT,
+        stream = true,
     } = options;
 
     const resolvedApiKey = (model === HAIMAKER_CONFIG.models.subAgent || model.toLowerCase().includes('gpt'))
@@ -86,7 +104,7 @@ export async function haimakerChat(
 
     if (!resolvedApiKey) {
         throw new Error(
-            `No API key found for model ${model}. Please set AI_API_KEY or SUB_AGENT_API_KEY in .env.`
+            `No API key found for model ${model}. Please set AI_API_KEY, GROQ_API_KEY, or SUB_AGENT_API_KEY in .env.`
         );
     }
 
@@ -95,7 +113,7 @@ export async function haimakerChat(
     const isHttps = url.protocol === 'https:';
     const lib = isHttps ? https : http;
 
-    return new Promise((resolve, reject) => {
+    const runOnce = () => new Promise<ChatCompletionResponse>((resolve, reject) => {
         const reqOptions = {
             hostname: url.hostname,
             port: url.port || (isHttps ? 443 : 80),
@@ -114,6 +132,27 @@ export async function haimakerChat(
             res.on('data', (chunk: Buffer) => { data += chunk.toString(); });
             res.on('end', () => {
                 try {
+                    const statusCode = res.statusCode ?? 0;
+                    const trimmed = data.trim();
+
+                    if (statusCode >= 500 && statusCode !== 200) {
+                        if (statusCode === 524 || /error code:\s*524/i.test(trimmed)) {
+                            reject(new Error('Haimaker upstream timeout (524)'));
+                            return;
+                        }
+                        reject(new Error(`Haimaker upstream error (${statusCode}): ${trimmed.slice(0, 200)}`));
+                        return;
+                    }
+
+                    if (!trimmed.startsWith('{')) {
+                        if (/error code:\s*524/i.test(trimmed)) {
+                            reject(new Error('Haimaker upstream timeout (524)'));
+                            return;
+                        }
+                        reject(new Error(`Haimaker non-JSON response: ${trimmed.slice(0, 200)}`));
+                        return;
+                    }
+
                     const parsed = JSON.parse(data) as ChatCompletionResponse & {
                         error?: { message?: string; code?: string };
                     };
@@ -123,20 +162,46 @@ export async function haimakerChat(
                         resolve(parsed);
                     }
                 } catch {
+                    if (/error code:\s*524/i.test(data)) {
+                        reject(new Error('Haimaker upstream timeout (524)'));
+                        return;
+                    }
                     reject(new Error(`Failed to parse Haimaker response: ${data.slice(0, 300)}`));
                 }
             });
         });
 
         req.on('error', reject);
-        req.setTimeout(60_000, () => {
+        req.setTimeout(HAIMAKER_TIMEOUT_MS, () => {
             req.destroy();
-            reject(new Error('Haimaker request timed out after 60s'));
+            reject(new Error(`Haimaker request timed out after ${Math.round(HAIMAKER_TIMEOUT_MS / 1000)}s`));
         });
 
         req.write(body);
         req.end();
     });
+
+    let attempt = 0;
+    while (true) {
+        try {
+            return await runOnce();
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            const retryable =
+                /timed out/i.test(msg) ||
+                /timeout \(524\)|upstream timeout \(524\)|\b524\b/i.test(msg) ||
+                /ECONNRESET|EAI_AGAIN|ENOTFOUND|socket hang up/i.test(msg);
+
+            if (!retryable || attempt >= HAIMAKER_MAX_RETRIES) {
+                throw err;
+            }
+
+            attempt++;
+            const backoffMs = HAIMAKER_RETRY_DELAY_MS * attempt;
+            console.warn(`[HAIMAKER] Retry ${attempt}/${HAIMAKER_MAX_RETRIES} after error: ${msg}`);
+            await new Promise(r => setTimeout(r, backoffMs));
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

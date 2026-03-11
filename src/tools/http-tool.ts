@@ -126,7 +126,29 @@ export async function apiCall(
     body?: Record<string, unknown>,
     token?: string
 ): Promise<HttpResult> {
+    const resolveEnvToken = (value?: string): string | undefined => {
+        if (!value) return value;
+        const trimmed = value.trim();
+        const m = trimmed.match(/^\$\{([A-Z0-9_]+)\}$|^\$([A-Z0-9_]+)$/i);
+        if (!m) return value;
+        const key = (m[1] || m[2] || '').trim();
+        const resolved = process.env[key];
+        return resolved && resolved.trim().length > 0 ? resolved : value;
+    };
+
     const headers: Record<string, string> = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    let resolvedToken = resolveEnvToken(token);
+    // Maton convenience: if token is omitted/empty, fall back to MATON_API_KEY for maton domains.
+    if (!resolvedToken || !resolvedToken.trim()) {
+        try {
+            const host = new URL(url).hostname.toLowerCase();
+            if ((host === 'gateway.maton.ai' || host === 'ctrl.maton.ai') && process.env.MATON_API_KEY) {
+                resolvedToken = process.env.MATON_API_KEY;
+            }
+        } catch {
+            // If URL parsing fails, keep existing token behavior.
+        }
+    }
+    if (resolvedToken) headers['Authorization'] = `Bearer ${resolvedToken}`;
     return httpRequest(url, { method, body, headers });
 }

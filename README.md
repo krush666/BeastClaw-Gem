@@ -33,10 +33,47 @@ Performs a comprehensive website audit:
 - Git
 
 ### Installation
+
+#### Windows Setup (Recommended)
+For Windows users, see our comprehensive [Windows Setup Guide](README-Windows.md) with step-by-step instructions.
+
+**Quick Windows Setup:**
+1. **Install Node.js 22.0.0+**
+   - Download from [nodejs.org](https://nodejs.org)
+   - Run installer (check "Add to PATH")
+
+2. **Clone and Install**
+   ```powershell
+   git clone https://github.com/krush666/BeastClaw-Gem.git
+   cd BeastClaw-Gem
+   npm install
+   ```
+
+3. **Get API Keys**
+   - [Gemini API Key](https://aistudio.google.com/api-keys)
+   - [Resend API Key](https://resend.com/register)
+
+4. **Configure Environment**
+   ```powershell
+   copy .env.github .env
+   # Edit .env with your API keys
+   ```
+
+5. **Initialize Database**
+   ```powershell
+   npm run db:init
+   ```
+
+6. **Start Application**
+   ```powershell
+   npm run dev
+   ```
+
+#### Linux/macOS Setup
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/krush666/BeastClaw.git
-   cd BeastClaw
+   git clone https://github.com/krush666/BeastClaw-Gem.git
+   cd BeastClaw-Gem
    ```
 
 2. **Install dependencies:**
@@ -49,7 +86,7 @@ Performs a comprehensive website audit:
    # Copy the template file
    cp .env.github .env
    
-   # Edit .env with your own API keys and configuration
+   # Edit .env with your own API keys
    # See .env.github for required variables and examples
    ```
 

@@ -11,6 +11,7 @@ dotenv.config();
 const WORKSPACE_PATH = path.resolve(process.env.WORKSPACE_PATH ?? './workspace');
 const MAX_NEST_LEVEL = 3;
 const IS_WINDOWS = process.platform === 'win32';
+const TMP_RETENTION_HOURS = Math.max(1, parseInt(process.env.TMP_RETENTION_HOURS ?? '48', 10));
 
 // Use the same node binary that is running this process — guaranteed to exist on both platforms
 const NODE_BIN = process.execPath;
@@ -137,6 +138,7 @@ async function runTask(
                 BEAST_MODEL: model,
                 BEAST_CHANNEL_ID: channelId ?? '',
                 BEAST_CHANNEL_TYPE: channelType,
+                WORKSPACE_PATH: WORKSPACE_PATH, // Pass absolute path
                 // Normalise path separators in env var for safety
                 BEAST_WORK_DIR: workDir.split(path.sep).join('/'),
                 BEAST_NEST_LEVEL: String(nestLevel),
@@ -223,4 +225,42 @@ export function killRun(run_id: string): boolean {
         return true;
     }
     return false;
+}
+
+export function cleanupStaleTmpRuns(retentionHours = TMP_RETENTION_HOURS): { scanned: number; deleted: number } {
+    const tmpRoot = path.join(WORKSPACE_PATH, 'tmp');
+    if (!fs.existsSync(tmpRoot)) return { scanned: 0, deleted: 0 };
+
+    const cutoffMs = Date.now() - retentionHours * 60 * 60 * 1000;
+    let scanned = 0;
+    let deleted = 0;
+
+    for (const entry of fs.readdirSync(tmpRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        scanned++;
+
+        const runId = entry.name;
+        if (activeProcesses.has(runId)) continue;
+
+        const runDir = path.join(tmpRoot, runId);
+        let mtimeMs = 0;
+        try {
+            mtimeMs = fs.statSync(runDir).mtimeMs;
+        } catch {
+            continue;
+        }
+
+        if (mtimeMs >= cutoffMs) continue;
+
+        try {
+            fs.rmSync(runDir, { recursive: true, force: true });
+            deleted++;
+            console.log(`[SPAWNER] Cleanup deleted stale tmp run folder: ${runId}`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.warn(`[SPAWNER] Cleanup failed for ${runId}: ${msg}`);
+        }
+    }
+
+    return { scanned, deleted };
 }
