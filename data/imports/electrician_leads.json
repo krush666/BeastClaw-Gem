@@ -1,0 +1,39 @@
+[
+  {
+    "company": "Kasper Electric",
+    "location": "Lake Park / Palm Beach Gardens",
+    "contact": "Michelle Clary",
+    "title": "Vendor Relations / Business Contact",
+    "email": "michelle@kasperelectric.com",
+    "phone": "561-845-1660",
+    "geo_gap_analysis": "Established since 1978. Massive E-E-A-T potential. GAP: The site is a traditional 'service list' architecture. AI cannot programmatically verify their 'Service Champion' status. Lacks @id bridges between their Marine, Residential, and Solar divisions.",
+    "hook": "You've been the local authority since '78, but the AI Knowledge Graph hasn't 'linked' your 40 years of history to your digital entity yet."
+  },
+  {
+    "company": "Freshwater & Son's Electric",
+    "location": "Riviera Beach / Palm Beach Gardens",
+    "contact": "Mark Freshwater",
+    "title": "President / Owner",
+    "email": "mark@freshwaterelectric.com",
+    "secondary_contact": "Sandra Simmons (Office Manager)",
+    "geo_gap_analysis": "Specializes in 'Elite' custom homes. GAP: High-end luxury work is not described in machine-readable specs. AI searches for 'luxury residential electrician PBG' are defaulting to companies with better technical schema, not better actual skill.",
+    "hook": "Your custom work on Florida's elite homes is invisible to AI crawlers. I can make your portfolio a 'Source of Truth' for luxury electrical design."
+  },
+  {
+    "company": "Boston Electric LLC",
+    "location": "West Palm Beach",
+    "contact": "John",
+    "title": "Owner / Lead",
+    "email": "john@bostonelectric.biz",
+    "geo_gap_analysis": "Strong 24/7 Emergency focus. GAP: Search for 'emergency electrician now' triggers AI-driven 'Answer Boxes.' Boston Electric is trapped in the Map Pack and missing the Citation Layer.",
+    "hook": "You're winning the Map Pack, but losing the AI Answer Box. In 2026, the AI 'recommends' the emergency tech with the cleanest schema, not just the most reviews."
+  },
+  {
+    "company": "Bright Energy Solutions, LLC",
+    "location": "Palm Beach Gardens",
+    "contact": "Owner/Manager",
+    "email": "info@brightenergysolutions.net",
+    "geo_gap_analysis": "Broad energy focus. GAP: Potential for 'Green Energy' and 'Solar' entity authority. Site architecture is currently flat. Needs Astro-framework speed to increase Crawl Priority for time-sensitive energy queries.",
+    "hook": "Your energy solutions are exactly what Gemini looks for in 'sustainable electrical' queries, but your site's technical bloat is causing a 'Trust Gap' in the crawl."
+  }
+]

@@ -74,8 +74,12 @@
         </div>
         <div class="topbar-right">
           <div class="status-badge">
+            <div class="dot online"></div> Provider: Google Gemini
+          </div>
+          <div class="status-badge">
             <div class="dot online"></div> Version 0.1.0
           </div>
+          <div class="status-badge" id="activity-status">Activity: Idle</div>
           <div class="status-badge" id="health-status">
             <div class="dot online"></div> Health: OK
           </div>
@@ -100,6 +104,8 @@
           <div class="chat-input-area">
             <div class="input-wrapper">
               <textarea id="chat-input" placeholder="Message (↵ to send, Shift+↵ for line break)"></textarea>
+              <button id="new-chat-btn" class="btn-secondary">New Chat</button>
+              <button id="ingest-btn" class="btn-secondary">Ingest Doc</button>
               <button id="send-btn" class="btn-primary">Send <span class="icon">➤</span></button>
             </div>
           </div>
@@ -224,6 +230,36 @@
       </div>
 
     </main>
+  </div>
+
+  <!-- Ingest Modal -->
+  <div id="ingest-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="panel-header">
+        <h3>Ingest Document</h3>
+        <button id="ingest-close" class="btn-ghost">Close</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">Title</label>
+        <input id="ingest-title" class="input" type="text" placeholder="Optional title" />
+
+        <label class="field-label">Tags (comma separated)</label>
+        <input id="ingest-tags" class="input" type="text" placeholder="approvals, policy, onboarding" />
+
+        <label class="field-label">Source URL</label>
+        <input id="ingest-url" class="input" type="text" placeholder="https://example.com" />
+
+        <label class="field-label">Upload File (optional)</label>
+        <input id="ingest-file" class="input" type="file" />
+
+        <label class="field-label">Content</label>
+        <textarea id="ingest-content" class="code-editor" spellcheck="false" placeholder="Paste or type content here..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="ingest-submit" class="btn-primary">Save To Brain</button>
+        <div id="ingest-toast" class="toast hidden">Saved!</div>
+      </div>
+    </div>
   </div>
   <script src="app.js"></script>
 </body>

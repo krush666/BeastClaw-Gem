@@ -10,11 +10,16 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
 
             navItems.forEach(n => n.classList.remove('active'));
-            panels.forEach(p => p.classList.add('hidden'));
+            panels.forEach(p => {
+                p.classList.add('hidden');
+                p.classList.remove('active');
+            });
 
             item.classList.add('active');
             const targetId = item.getAttribute('data-target');
-            document.getElementById(targetId).classList.remove('hidden');
+            const targetPanel = document.getElementById(targetId);
+            targetPanel.classList.remove('hidden');
+            targetPanel.classList.add('active');
 
             if (targetId === 'config-panel') {
                 loadConfig();
@@ -26,6 +31,35 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // --- Provider Management ---
+    // Gemini-only setup - no provider switching needed
+    async function loadProviderStatus() {
+        try {
+            const res = await fetch('/api/providers', {
+                headers: { 'Authorization': `Bearer ${authToken}` }
+            });
+            const data = await res.json();
+            
+            // Update provider status indicator
+            const providerStatus = document.getElementById('provider-status');
+            if (providerStatus) {
+                const activeProvider = data.providers.find(p => p.active);
+                if (activeProvider && activeProvider.healthy) {
+                    providerStatus.style.color = '#00ff41'; // Green for healthy
+                    providerStatus.title = `Google Gemini (Healthy)`;
+                } else {
+                    providerStatus.style.color = '#ff6b00'; // Orange for unhealthy
+                    providerStatus.title = `Google Gemini (Unhealthy)`;
+                }
+            }
+        } catch (e) {
+            console.warn("Failed to load provider status", e);
+        }
+    }
+
+    // Load initial provider status
+    loadProviderStatus();
+
     loadShortcuts();
 
     async function loadShortcuts() {
@@ -36,19 +70,19 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await fetch('/provider');
             const data = await res.json();
 
-            // Primary Subagent Button
-            const submodel = data.sub_agent_model || 'openai/gpt-oss-120b';
-            const rawName = submodel.split('/').pop();
-            const friendlyName = rawName.toUpperCase().replace(/-/g, ' ');
+            // Primary Subagent Button - use Gemini models
+            const submodel = data.sub_agent_model || 'gemini-3.1-flash-lite-preview';
+            const rawName = submodel.split('-').pop();
+            const friendlyName = rawName.toUpperCase().replace(/_/g, ' ');
 
             let html = "";
 
             // Add the specific requested one if it differs
-            if (submodel !== 'openai/gpt-oss-120b') {
+            if (submodel !== 'gemini-3.1-flash-lite-preview') {
                 html += `
-                    <button class="shortcut-btn" data-model="openai/gpt-oss-120b">
+                    <button class="shortcut-btn" data-model="gemini-3.1-flash-lite-preview">
                         <span class="icon">🚀</span> 
-                        <span>Spawn GPT OSS 120B</span>
+                        <span>Spawn Gemini Flash Lite</span>
                     </button>
                 `;
             }
@@ -87,6 +121,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- Chat Logic ---
     const chatInput = document.getElementById('chat-input');
     const sendBtn = document.getElementById('send-btn');
+    const newChatBtn = document.getElementById('new-chat-btn');
+    const ingestBtn = document.getElementById('ingest-btn');
     const chatHistory = document.getElementById('chat-history');
 
     // Chat auto-resize
@@ -104,12 +140,94 @@ document.addEventListener('DOMContentLoaded', () => {
 
     sendBtn.addEventListener('click', sendMessage);
 
+    // --- Ingest Modal Logic ---
+    const ingestModal = document.getElementById('ingest-modal');
+    const ingestClose = document.getElementById('ingest-close');
+    const ingestSubmit = document.getElementById('ingest-submit');
+    const ingestTitle = document.getElementById('ingest-title');
+    const ingestTags = document.getElementById('ingest-tags');
+    const ingestUrl = document.getElementById('ingest-url');
+    const ingestFile = document.getElementById('ingest-file');
+    const ingestContent = document.getElementById('ingest-content');
+    const ingestToast = document.getElementById('ingest-toast');
+
+    if (ingestBtn) {
+        ingestBtn.addEventListener('click', () => {
+            ingestModal.classList.remove('hidden');
+        });
+    }
+    if (ingestClose) {
+        ingestClose.addEventListener('click', () => {
+            ingestModal.classList.add('hidden');
+        });
+    }
+
+    if (ingestFile) {
+        ingestFile.addEventListener('change', async () => {
+            const file = ingestFile.files && ingestFile.files[0];
+            if (!file) return;
+            const text = await file.text();
+            ingestContent.value = text;
+            if (!ingestTitle.value) ingestTitle.value = file.name;
+        });
+    }
+
+    if (ingestSubmit) {
+        ingestSubmit.addEventListener('click', async () => {
+            const payload = {
+                title: ingestTitle.value.trim() || undefined,
+                tags: ingestTags.value.trim() || undefined,
+                source_url: ingestUrl.value.trim() || undefined,
+                source: ingestFile && ingestFile.files && ingestFile.files[0] ? 'upload' : 'manual',
+                content: ingestContent.value.trim()
+            };
+
+            if (!payload.content) {
+                showToast('Content is required.', ingestToast);
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/ingest', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast('Saved to brain!', ingestToast);
+                    ingestContent.value = '';
+                    ingestTitle.value = '';
+                    ingestTags.value = '';
+                    ingestUrl.value = '';
+                    if (ingestFile) ingestFile.value = '';
+                } else {
+                    showToast(`Failed: ${data.error || 'Unknown error'}`, ingestToast);
+                }
+            } catch (e) {
+                showToast('Error saving document.', ingestToast);
+            }
+        });
+    }
+
     let chatMessages = [];
     const authToken = 'beastclaw-local-token';
+    // Keep more conversational history client-side; server still performs final clamping.
+    const MAX_CONTEXT_MESSAGES = 20;
+    let currentThreadId = 'beast-dashboard';
 
     async function sendMessage() {
         const text = chatInput.value.trim();
         if (!text) return;
+        if (text.toLowerCase() === '/newproject') {
+            chatInput.value = '';
+            chatInput.style.height = '48px';
+            await startNewProject();
+            return;
+        }
 
         // Add user msg
         appendMessage('user', text);
@@ -117,10 +235,10 @@ document.addEventListener('DOMContentLoaded', () => {
         chatInput.style.height = '48px';
 
         chatMessages.push({ role: 'user', content: text });
-
         appendMessage('assistant', '...', true);
 
         try {
+            const outboundMessages = chatMessages.slice(-MAX_CONTEXT_MESSAGES);
             const res = await fetch('/chat/completions', {
                 method: 'POST',
                 headers: {
@@ -128,33 +246,85 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Authorization': `Bearer ${authToken}`
                 },
                 body: JSON.stringify({
-                    messages: chatMessages,
-                    thread_id: 'beast-dashboard'
+                    messages: outboundMessages,
+                    thread_id: currentThreadId
                 })
             });
 
             const data = await res.json();
-
             removeTypingIndicator();
 
             if (data.error) {
-                appendMessage('assistant', `⚠️ Error: ${data.error}`);
+                const errorText = `Error: ${data.error}`;
+                const last = chatMessages[chatMessages.length - 1];
+                if (!(last && last.role === 'assistant' && last.content === errorText)) {
+                    appendMessage('assistant', errorText);
+                    chatMessages.push({ role: 'assistant', content: errorText });
+                }
             } else {
                 const aiResp = data.choices[0].message.content;
-                chatMessages.push({ role: 'assistant', content: aiResp });
-                appendMessage('assistant', aiResp);
+                const last = chatMessages[chatMessages.length - 1];
+                if (!(last && last.role === 'assistant' && last.content === aiResp)) {
+                    chatMessages.push({ role: 'assistant', content: aiResp });
+                    appendMessage('assistant', aiResp);
+                }
             }
 
         } catch (e) {
             removeTypingIndicator();
-            appendMessage('assistant', `⚠️ Connection Error: ${e.message}`);
+            appendMessage('assistant', `Connection Error: ${e.message}`);
         }
+    }
+
+    function resetChatUI() {
+        chatMessages = [];
+        lastHistoryId = 0;
+        removeTypingIndicator();
+        chatHistory.innerHTML = `
+            <div class="chat-message assistant">
+              <div class="avatar">🐾</div>
+              <div class="msg-bubble">
+                <p>New project session started.</p>
+                <p>Thread cache flushed. Ready for fresh directives.</p>
+              </div>
+            </div>
+        `;
+    }
+
+    async function startNewProject() {
+        try {
+            const res = await fetch('/api/newproject', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${authToken}`
+                },
+                body: JSON.stringify({ thread_id: currentThreadId })
+            });
+            const data = await res.json();
+            if (data?.ok && data?.thread_id) {
+                currentThreadId = data.thread_id;
+                resetChatUI();
+                showToast('New project started. Session reset.');
+            } else {
+                showToast(`Failed to start new project: ${data?.error || 'Unknown error'}`);
+            }
+        } catch (e) {
+            showToast(`Failed to start new project: ${e.message}`);
+        }
+    }
+
+    if (newChatBtn) {
+        newChatBtn.addEventListener('click', startNewProject);
     }
 
     function appendMessage(role, text, isTyping = false) {
         const div = document.createElement('div');
         div.className = `chat-message ${role}`;
         if (isTyping) div.id = 'typing-indicator';
+        if (role === 'assistant' && typeof text === 'string' && text.startsWith('STATUS |')) {
+            div.classList.add('status-update');
+        }
 
         const avatarStr = role === 'user' ? 'U' : '🐾';
 
@@ -285,9 +455,31 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    async function refreshActivity() {
+        const badge = document.getElementById('activity-status');
+        if (!badge) return;
+        try {
+            const res = await fetch('/api/activity', {
+                headers: { 'Authorization': `Bearer ${authToken}` }
+            });
+            const data = await res.json();
+            if (!data || !data.status || data.status === 'idle') {
+                badge.textContent = 'Activity: Idle';
+                return;
+            }
+            if (data.status === 'running_tool' && data.tool) {
+                badge.textContent = `Activity: ${data.tool}`;
+                return;
+            }
+            badge.textContent = 'Activity: Thinking';
+        } catch {
+            badge.textContent = 'Activity: Unknown';
+        }
+    }
+
     // --- Overview Poller ---
     async function loadOverview() {
-        if (!document.getElementById('overview-panel').classList.contains('active')) return;
+        if (document.getElementById('overview-panel').classList.contains('hidden')) return;
 
         try {
             const res = await fetch('/api/overview', {
@@ -415,40 +607,139 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${s}s`;
     }
 
-    let lastHistoryCount = 0;
+    function isRenderableMessage(msg) {
+        if (!msg || msg.role === 'system') return false;
+        if (msg.role === 'assistant' && typeof msg.content === 'string') {
+            if (msg.content.includes('<tool_call>')) return false;
+            if (msg.content.startsWith('[TOOL RESULT]')) return false;
+            if (msg.content.includes('**Progress:**')) return false;
+        }
+        return true;
+    }
+
+    function isStatusMessage(msg) {
+        return msg && msg.role === 'assistant' && typeof msg.content === 'string' && msg.content.startsWith('STATUS |');
+    }
+
+    function isDuplicateRenderable(msg) {
+        if (!msg || isStatusMessage(msg)) return false;
+        
+        // Check if this exact message already exists in our chatMessages array
+        // We need to check all messages, not just the last one, because messages
+        // can be added from different sources (user input vs server sync)
+        return chatMessages.some(existingMsg => 
+            existingMsg.role === msg.role && 
+            existingMsg.content === msg.content
+        );
+    }
+
+    let lastHistoryId = 0;
+    let isInitialLoad = true;
+    
     async function refreshChat() {
-        if (!document.getElementById('chat-panel').classList.contains('active')) return;
-        if (document.getElementById('typing-indicator')) return; // Skip while AI is typing locally
+        if (document.getElementById('chat-panel').classList.contains('hidden')) return;
 
         try {
-            const res = await fetch('/agent/runs/beast-dashboard/thread', {
+            const query = lastHistoryId > 0 ? `?since_id=${lastHistoryId}` : '';
+            const res = await fetch(`/agent/runs/${currentThreadId}/thread${query}`, {
                 headers: { 'Authorization': `Bearer ${authToken}` }
             });
             const history = await res.json();
+            if (!Array.isArray(history) || history.length === 0) return;
 
-            // If new messages found, redraw chat
-            if (history.length > lastHistoryCount) {
+            // First sync: rebuild from full thread payload (only on initial load)
+            if (lastHistoryId === 0 && isInitialLoad) {
+                isInitialLoad = false;
                 chatHistory.innerHTML = '';
-                chatMessages = []; // Sync local history
+                chatMessages = [];
+                
+                // Batch DOM operations for better performance
+                const fragment = document.createDocumentFragment();
                 history.forEach(msg => {
-                    if (msg.role !== 'system') {
-                        appendMessage(msg.role, msg.content);
-                        chatMessages.push({ role: msg.role, content: msg.content });
+                    if (isRenderableMessage(msg)) {
+                        const messageElement = createMessageElement(msg.role, msg.content);
+                        fragment.appendChild(messageElement);
+                        if (!isStatusMessage(msg)) {
+                            chatMessages.push({ role: msg.role, content: msg.content });
+                        }
+                    }
+                    if (typeof msg.id === 'number' && msg.id > lastHistoryId) {
+                        lastHistoryId = msg.id;
                     }
                 });
-                lastHistoryCount = history.length;
-
-                // Scroll to bottom
+                
+                chatHistory.appendChild(fragment);
                 chatHistory.scrollTop = chatHistory.scrollHeight;
+            } else {
+                // Incremental sync: append only new messages.
+                history.forEach(msg => {
+                    if (isRenderableMessage(msg)) {
+                        if (isDuplicateRenderable(msg)) {
+                            if (typeof msg.id === 'number' && msg.id > lastHistoryId) {
+                                lastHistoryId = msg.id;
+                            }
+                            return;
+                        }
+                        if (msg.role === 'assistant') {
+                            removeTypingIndicator();
+                        }
+                        appendMessage(msg.role, msg.content);
+                        if (!isStatusMessage(msg)) {
+                            chatMessages.push({ role: msg.role, content: msg.content });
+                        }
+                    }
+                    if (typeof msg.id === 'number' && msg.id > lastHistoryId) {
+                        lastHistoryId = msg.id;
+                    }
+                });
             }
         } catch (e) {
             console.warn("Could not poll chat history", e);
         }
     }
 
+    function createMessageElement(role, text) {
+        const div = document.createElement('div');
+        div.className = `chat-message ${role}`;
+        if (role === 'assistant' && typeof text === 'string' && text.startsWith('STATUS |')) {
+            div.classList.add('status-update');
+        }
+
+        const avatarStr = role === 'user' ? 'U' : '🐾';
+
+        // Securely escape HTML characters to prevent JSON/Code from breaking the DOM
+        let escapedText = text
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+
+        // Format code blocks
+        let formattedText = escapedText.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
+
+        // Format inline code
+        formattedText = formattedText.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+        // Convert basic newlines to breaks outside of pre tags
+        formattedText = formattedText.split(/(<pre><code>[\s\S]*?<\/code><\/pre>)/).map(part => {
+            if (part.startsWith('<pre>')) return part;
+            return part.replace(/\n/g, '<br>');
+        }).join('');
+
+        div.innerHTML = `
+            <div class="avatar">${avatarStr}</div>
+            <div class="msg-bubble">${formattedText}</div>
+        `;
+
+        return div;
+    }
+
     setInterval(checkHealth, 10000);
+    setInterval(refreshActivity, 2000);
     setInterval(loadOverview, 3000);
     setInterval(refreshChat, 2000); // Check for sub-agent results every 2 seconds
     checkHealth();
+    refreshActivity();
     refreshChat(); // Initial load
 });

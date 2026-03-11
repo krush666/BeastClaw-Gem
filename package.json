@@ -23,6 +23,7 @@
     "nodemailer": "^8.0.1",
     "playwright": "^1.58.2",
     "sql.js": "^1.14.0",
+    "sqlite3": "^5.1.7",
     "uuid": "^10.0.0"
   },
   "devDependencies": {
@@ -48,6 +49,6 @@
     "astro",
     "AI"
   ],
-  "author": "BeastClaw",
+  "author": "JeremyMcdonell",
   "license": "MIT"
 }

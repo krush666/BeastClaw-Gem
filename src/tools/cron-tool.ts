@@ -177,6 +177,37 @@ export function getJob(id: string): CronJob | undefined {
     return loadJobs().find(j => j.id === id);
 }
 
+/** Execute a cron job immediately (without waiting for schedule). */
+export function runJobNow(
+    id: string,
+    channelIdOverride?: string,
+    channelTypeOverride?: 'discord' | 'telegram' | 'api'
+): { ok: boolean; run_id?: string; error?: string } {
+    const job = getJob(id);
+    if (!job) {
+        return { ok: false, error: `Cron job not found: ${id}` };
+    }
+    if (!_spawnFn) {
+        return { ok: false, error: 'No spawn function registered. Task not executed.' };
+    }
+
+    const runChannelId = channelIdOverride ?? job.channelId;
+    const runChannelType = channelTypeOverride ?? job.channelType;
+    const run_id = _spawnFn(job.task, runChannelId, runChannelType, job.model);
+
+    // Update runCount + lastRun for consistency with scheduled execution
+    const jobs = loadJobs();
+    const idx = jobs.findIndex(j => j.id === id);
+    if (idx !== -1) {
+        jobs[idx]!.lastRun = new Date().toISOString();
+        jobs[idx]!.runCount = (jobs[idx]!.runCount ?? 0) + 1;
+        saveJobs(jobs);
+    }
+
+    console.log(`[CRON] ⚡ Manual run: "${job.name}" (${job.id}) -> ${run_id}`);
+    return { ok: true, run_id };
+}
+
 /**
  * Boot all persisted active jobs on server startup.
  * Call this once when the server starts.
